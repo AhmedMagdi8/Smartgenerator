@@ -66,7 +66,7 @@ Errors include a numeric `statusCode` and a `message`. Field validation returns 
 
 ## Try the auth flow with curl
 
-Use an `origin` that appears in `AUTH_TRUSTED_ORIGIN`. Keep `localhost` for the local curl cookie flow, or follow the [local HTTPS setup](../../README.md#try-the-api-over-local-https) and set both URLs to the HTTPS origin.
+Use an `origin` that appears in `AUTH_TRUSTED_ORIGIN`. Keep `localhost` for the local curl cookie flow. If you use a local HTTPS proxy, set both URLs to its HTTPS origin.
 
 ```bash
 api=http://localhost:3000
