@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
-import type { INestApplication } from '@nestjs/common';
+import { Logger, type INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { getModelToken } from '@nestjs/mongoose';
@@ -11,6 +11,7 @@ import { createClient } from 'redis';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '../src/modules/app/app.module.js';
+import { AuthService } from '../src/modules/auth/auth.service.js';
 import { AuthSession } from '../src/modules/auth/schemas/auth-session.schema.js';
 import { User } from '../src/modules/auth/schemas/user.schema.js';
 import { RedisService } from '../src/modules/redis/redis.service.js';
@@ -124,6 +125,74 @@ describe('Auth API', () => {
   function sessionRecords(): Model<AuthSession> {
     return app.get<Model<AuthSession>>(getModelToken(AuthSession.name));
   }
+
+  it('logs finished responses once and keeps request secrets out of errors', async () => {
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => {});
+    const error = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => {});
+    const token = 'test-token-secret';
+    const signInFailure = vi
+      .spyOn(app.get(AuthService), 'signIn')
+      .mockRejectedValueOnce(
+        new Error(`Rejected ${email}: ${password}\n    at ${token}:1:1`),
+      );
+
+    try {
+      await request(app.getHttpServer())
+        .post('/auth/logout')
+        .set('Origin', origin)
+        .expect(204);
+      await request(app.getHttpServer()).post('/auth/logout').expect(403);
+      await signUp({ token }).expect(400);
+      await request(app.getHttpServer())
+        .post('/auth/signin')
+        .query({ token })
+        .set('Origin', origin)
+        .send({ email, password })
+        .expect(500, { statusCode: 500, message: 'Internal server error' });
+
+      expect(log.mock.calls).toEqual([
+        [expect.stringMatching(/^POST \/auth\/logout - 204 \(\d+ms\)$/)],
+      ]);
+      expect(warn.mock.calls).toEqual([
+        [
+          expect.stringMatching(
+            /^POST \/auth\/logout - 403 \(\d+ms\) - Forbidden$/,
+          ),
+        ],
+        [
+          expect.stringMatching(
+            /^POST \/auth\/signup - 400 \(\d+ms\) - Bad Request$/,
+          ),
+        ],
+      ]);
+      expect(error.mock.calls).toEqual([
+        [
+          expect.stringMatching(
+            /^POST \/auth\/signin - 500 \(\d+ms\) - Internal Server Error$/,
+          ),
+          expect.stringMatching(/^\s+at /),
+        ],
+      ]);
+      const messages = JSON.stringify([
+        ...log.mock.calls,
+        ...warn.mock.calls,
+        ...error.mock.calls,
+      ]);
+      for (const secret of [email, password, token]) {
+        expect(messages).not.toContain(secret);
+      }
+    } finally {
+      signInFailure.mockRestore();
+      log.mockRestore();
+      warn.mockRestore();
+      error.mockRestore();
+    }
+  });
 
   it('registers a normalized user and stores an Argon2id password hash', async () => {
     const response = await signUp({

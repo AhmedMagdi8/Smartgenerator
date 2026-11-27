@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import {
   ConflictException,
   Injectable,
+  Logger,
   UnauthorizedException,
   type OnModuleInit,
 } from '@nestjs/common';
@@ -24,6 +25,7 @@ type SessionClaims = { sub: string; jti: string; exp: number };
 
 @Injectable()
 export class AuthService implements OnModuleInit {
+  private readonly logger = new Logger(AuthService.name);
   private dummyPasswordHash: string;
 
   constructor(
@@ -41,8 +43,12 @@ export class AuthService implements OnModuleInit {
     const passwordHash = await hash(password, passwordHashOptions);
     const user = await this.users.create({ email, name, passwordHash });
     if (!user) {
+      this.logger.warn(
+        'Signup rejected because the email is already registered',
+      );
       throw new ConflictException('An account with this email already exists');
     }
+    this.logger.log('Created a user account');
     return user;
   }
 
@@ -56,6 +62,7 @@ export class AuthService implements OnModuleInit {
       password,
     );
     if (!account || !matches) {
+      this.logger.warn('Sign-in rejected because credentials are invalid');
       throw new UnauthorizedException('Invalid email or password');
     }
 
@@ -68,6 +75,7 @@ export class AuthService implements OnModuleInit {
       exp: expiresAt,
     });
     await this.sessions.create(sessionId, user.id, expiresAt);
+    this.logger.log('Started an auth session');
     return { user, token };
   }
 
@@ -76,8 +84,10 @@ export class AuthService implements OnModuleInit {
     if (claims && (await this.sessions.isActive(claims.jti, claims.sub))) {
       const user = await this.users.findById(claims.sub);
       if (user) {
+        this.logger.log('Loaded the authenticated user profile');
         return user;
       }
+      this.logger.warn('Active session has no matching user account');
     }
     throw new UnauthorizedException();
   }
@@ -86,6 +96,7 @@ export class AuthService implements OnModuleInit {
     const claims = await this.verifySessionToken(token);
     if (claims) {
       await this.sessions.revoke(claims.jti, claims.sub, claims.exp);
+      this.logger.log('Ended an auth session');
     }
   }
 

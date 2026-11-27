@@ -1,4 +1,4 @@
-# Easygenerator
+# Smartgenerator
 
 Easygenerator is a TypeScript project with a NestJS API, MongoDB via Mongoose for user accounts and session records, Redis for active-session checks, and a React frontend powered by Vite.
 
