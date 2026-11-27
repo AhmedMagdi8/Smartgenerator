@@ -64,6 +64,8 @@ Open [http://localhost:5173/](http://localhost:5173/) to create an account or si
 
 ## Authentication API
 
+See the [backend API reference](backend/docs/README.md) for request fields, error responses, and curl examples.
+
 | Endpoint | Request | Success |
 | --- | --- | --- |
 | `POST /auth/signup` | JSON with `email`, `name`, and `password` | `201` with `{ id, email, name }` |
