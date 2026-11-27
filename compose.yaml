@@ -3,6 +3,11 @@ services:
     build: ./backend
     init: true
     command: ["npm", "run", "start"]
+    environment:
+      MONGODB_URI: mongodb://mongodb:27017/easygenerator
+    depends_on:
+      mongodb:
+        condition: service_healthy
     ports:
       - "127.0.0.1:3000:3000"
 
@@ -12,3 +17,18 @@ services:
     command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--strictPort"]
     ports:
       - "127.0.0.1:5173:5173"
+
+  mongodb:
+    image: mongo:8.0
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongodb-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand('ping').ok === 1 ? 0 : 1)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  mongodb-data:
