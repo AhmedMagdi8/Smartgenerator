@@ -11,7 +11,7 @@ test -f backend/.env || cp backend/.env.example backend/.env
 openssl rand -hex 32
 ```
 
-Set `AUTH_JWT_SECRET` in `backend/.env` to the generated value. The backend needs a random secret of at least 32 bytes and an `AUTH_TRUSTED_ORIGIN` matching the browser's origin, including scheme and port. The example uses `http://localhost:3000`. Set `MONGODB_URI` and `REDIS_URL` for your local services. Compose supplies its own connection URLs.
+Set `AUTH_JWT_SECRET` in `backend/.env` to the generated value. Set `AUTH_TRUSTED_ORIGIN` to the browser origins you use, including scheme and port. The example allows both `http://localhost:5173` and `http://127.0.0.1:5173` as a comma-separated list. Set `MONGODB_URI` and `REDIS_URL` for your local services. Compose supplies its own connection URLs.
 
 ## Run with Docker Compose
 
@@ -22,7 +22,7 @@ docker compose up --build -d
 docker compose ps
 ```
 
-- Open the [React frontend](http://127.0.0.1:5173/) in your browser.
+- Open the [Smartgenerator frontend](http://localhost:5173/) in your browser.
 - The [NestJS API](http://127.0.0.1:3000/) returns `Hello World!` at `GET /`.
 
 Run `docker compose logs -f backend frontend` to follow startup logs. Run `docker compose up --build -d` again after changing source files or dependencies. Use `docker compose down` to stop the stack.
@@ -60,7 +60,7 @@ npm --prefix backend run start:dev
 npm --prefix frontend run dev
 ```
 
-The API defaults to port `3000`. Open the URL Vite prints, normally `http://localhost:5173/`.
+Open [http://localhost:5173/](http://localhost:5173/) to create an account or sign in. Vite forwards same-origin `/auth/` requests to NestJS, which listens on port `3000` by default. Set `AUTH_API_TARGET` before starting Vite if NestJS listens elsewhere.
 
 ## Authentication API
 
@@ -73,11 +73,11 @@ The API defaults to port `3000`. Open the URL Vite prints, normally `http://loca
 
 Sign-up requires a valid email, a trimmed name of 3–100 characters, and a password of at least 8 characters containing a letter, a number, and a special character. Both auth endpoints accept passwords up to 128 characters. Invalid request bodies return `400`. A duplicate email returns `409`. Invalid credentials or a missing, invalid, expired, or revoked session on `/auth/me` return `401`.
 
-All auth POST requests require an `Origin` header that matches `AUTH_TRUSTED_ORIGIN`. A missing or different origin returns `403`. Sign-up and sign-in each allow 10 attempts per IP per minute per backend process, then return `429`. Behind a reverse proxy, set `TRUST_PROXY` to the trusted proxy addresses or CIDR ranges so Express can identify client IPs. For a multi-instance deployment, apply a shared rate limit at the proxy.
+All auth POST requests require an `Origin` header that exactly matches an entry in `AUTH_TRUSTED_ORIGIN`. A missing or unlisted origin returns `403`. Sign-up and sign-in each allow 10 attempts per IP per minute per backend process, then return `429`. Behind a reverse proxy, set `TRUST_PROXY` to the trusted proxy addresses or CIDR ranges so Express can identify client IPs. For a multi-instance deployment, apply a shared rate limit at the proxy.
 
 Sign-in creates a MongoDB session record and sets a Redis key that expires at the JWT deadline. The API then sends a host-only `HttpOnly`, `Secure`, `SameSite=Lax` cookie for 15 minutes. `/auth/me` checks Redis for the session and reads the profile from MongoDB. On a Redis cache miss, it checks MongoDB and restores a matching session that is still active. Logout marks the session as revoked in Redis, records `endedAt` in MongoDB, then clears the cookie. A revoked session stays blocked even if its Redis entry is evicted. MongoDB's TTL index cleans up session records after their original expiration. When Redis is unavailable, operations that require it return `503`.
 
-Deploy the web app and API on the same HTTPS origin and set `AUTH_TRUSTED_ORIGIN` to that origin. The MongoDB user needs permission to create the email uniqueness and session TTL indexes when the app starts.
+For deployment, serve the frontend build and forward `/auth/` to the API on the same HTTPS origin. Serve `index.html` for frontend routes such as `/sign-up` and `/welcome`, and set `AUTH_TRUSTED_ORIGIN` to that origin. The MongoDB user needs permission to create the email uniqueness and session TTL indexes when the app starts.
 
 ### Try the API over local HTTPS
 

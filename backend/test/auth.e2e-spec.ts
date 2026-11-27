@@ -50,7 +50,11 @@ describe('Auth API', () => {
     }).compile();
     app = module.createNestApplication<INestApplication<App>>();
     await app.init();
-    origin = app.get(ConfigService).getOrThrow<string>('AUTH_TRUSTED_ORIGIN');
+    origin = app
+      .get(ConfigService)
+      .getOrThrow<string>('AUTH_TRUSTED_ORIGIN')
+      .split(',')[0]
+      .trim();
   });
 
   afterEach(async () => {
@@ -200,6 +204,10 @@ describe('Auth API', () => {
       await signIn().expect(401);
     }
     await signIn().expect(429);
+  });
+
+  it('accepts another explicitly trusted browser origin', async () => {
+    await signUp().set('Origin', 'http://127.0.0.1:5173').expect(201);
   });
 
   it('rejects auth POST requests from an untrusted or missing origin', async () => {
