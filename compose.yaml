@@ -41,7 +41,7 @@ services:
       retries: 10
 
   redis:
-    image: redis:8.0-alpine
+    image: redis:8.0
     command: ["redis-server", "--save", ""]
     ports:
       - "127.0.0.1:6379:6379"
