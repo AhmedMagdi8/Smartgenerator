@@ -6,5 +6,9 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['**/*.e2e-spec.ts'],
+    env: {
+      AUTH_JWT_SECRET: 'easygenerator-e2e-only-signing-secret',
+      AUTH_TRUSTED_ORIGIN: 'https://easygenerator.test',
+    },
   },
 });

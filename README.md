@@ -1,6 +1,17 @@
 # Easygenerator
 
-Easygenerator is a TypeScript project with a NestJS API, MongoDB via Mongoose, and a React frontend powered by Vite.
+Easygenerator is a TypeScript project with a NestJS API, MongoDB via Mongoose for user accounts and session records, Redis for active-session checks, and a React frontend powered by Vite.
+
+## Backend configuration
+
+Copy the example configuration before starting the backend locally or with Compose.
+
+```bash
+test -f backend/.env || cp backend/.env.example backend/.env
+openssl rand -hex 32
+```
+
+Set `AUTH_JWT_SECRET` in `backend/.env` to the generated value. The backend needs a random secret of at least 32 bytes and an `AUTH_TRUSTED_ORIGIN` matching the browser's origin, including scheme and port. The example uses `http://localhost:3000`. Set `MONGODB_URI` and `REDIS_URL` for your local services. Compose supplies its own connection URLs.
 
 ## Run with Docker Compose
 
@@ -16,7 +27,7 @@ docker compose ps
 
 Run `docker compose logs -f backend frontend` to follow startup logs. Run `docker compose up --build -d` again after changing source files or dependencies. Use `docker compose down` to stop the stack.
 
-Compose configures the backend to use its MongoDB service and stores database data in a named Docker volume.
+Compose starts MongoDB and Redis before the API. MongoDB data lives in a named Docker volume. The Compose Redis instance keeps its cache in memory. After a Redis restart, the API restores active sessions from MongoDB as requests arrive.
 
 ## Run locally with live reload
 
@@ -29,14 +40,13 @@ npm --prefix backend ci
 npm --prefix frontend ci
 ```
 
-Start MongoDB and copy the example configuration if you have no `backend/.env` yet.
+Start MongoDB and Redis.
 
 ```bash
-docker compose up -d mongodb
-test -f backend/.env || cp backend/.env.example backend/.env
+docker compose up -d mongodb redis
 ```
 
-The example connects to `mongodb://127.0.0.1:27017/easygenerator`. If you already run MongoDB elsewhere, set `MONGODB_URI` in `backend/.env` to that connection URI and use your existing server.
+The example connects to `mongodb://127.0.0.1:27017/easygenerator` and `redis://127.0.0.1:6379`. If you already run either service, use its connection URL in `backend/.env` and start only the services you still need.
 
 Start NestJS in one terminal and Vite in another, both from the repository root.
 
@@ -52,16 +62,61 @@ npm --prefix frontend run dev
 
 The API defaults to port `3000`. Open the URL Vite prints, normally `http://localhost:5173/`.
 
+## Authentication API
+
+| Endpoint | Request | Success |
+| --- | --- | --- |
+| `POST /auth/signup` | JSON with `email`, `name`, and `password` | `201` with `{ id, email, name }` |
+| `POST /auth/signin` | JSON with `email` and `password` | `200` with `{ id, email, name }` and a session cookie |
+| `GET /auth/me` | Session cookie | `200` with `{ id, email, name }` |
+| `POST /auth/logout` | Session cookie, if present | `204`, revokes the current session and clears the cookie |
+
+Sign-up requires a valid email, a trimmed name of 3–100 characters, and a password of at least 8 characters containing a letter, a number, and a special character. Both auth endpoints accept passwords up to 128 characters. Invalid request bodies return `400`. A duplicate email returns `409`. Invalid credentials or a missing, invalid, expired, or revoked session on `/auth/me` return `401`.
+
+All auth POST requests require an `Origin` header that matches `AUTH_TRUSTED_ORIGIN`. A missing or different origin returns `403`. Sign-up and sign-in each allow 10 attempts per IP per minute per backend process, then return `429`. Behind a reverse proxy, set `TRUST_PROXY` to the trusted proxy addresses or CIDR ranges so Express can identify client IPs. For a multi-instance deployment, apply a shared rate limit at the proxy.
+
+Sign-in creates a MongoDB session record and sets a Redis key that expires at the JWT deadline. The API then sends a host-only `HttpOnly`, `Secure`, `SameSite=Lax` cookie for 15 minutes. `/auth/me` checks Redis for the session and reads the profile from MongoDB. On a Redis cache miss, it checks MongoDB and restores a matching session that is still active. Logout marks the session as revoked in Redis, records `endedAt` in MongoDB, then clears the cookie. A revoked session stays blocked even if its Redis entry is evicted. MongoDB's TTL index cleans up session records after their original expiration. When Redis is unavailable, operations that require it return `503`.
+
+Deploy the web app and API on the same HTTPS origin and set `AUTH_TRUSTED_ORIGIN` to that origin. The MongoDB user needs permission to create the email uniqueness and session TTL indexes when the app starts.
+
+### Try the API over local HTTPS
+
+Set `AUTH_TRUSTED_ORIGIN=https://localhost:3443` in `backend/.env` and restart the backend. With Caddy installed, run this local proxy and trust its development CA using [Caddy's local HTTPS setup](https://caddyserver.com/docs/automatic-https#local-https).
+
+```bash
+caddy reverse-proxy --from https://localhost:3443 --to http://127.0.0.1:3000 --internal-certs --disable-redirects
+```
+
+Use an email that has yet to be registered. The last request returns `401` after logout.
+
+```bash
+auth_origin=https://localhost:3443
+cookie_jar=$(mktemp)
+
+curl -i -H "Origin: $auth_origin" -H 'Content-Type: application/json' \
+  -d '{"email":"alex@example.com","name":"Alex","password":"Example9!Password"}' \
+  "$auth_origin/auth/signup"
+curl -i -c "$cookie_jar" -H "Origin: $auth_origin" -H 'Content-Type: application/json' \
+  -d '{"email":"alex@example.com","password":"Example9!Password"}' \
+  "$auth_origin/auth/signin"
+curl -i -b "$cookie_jar" "$auth_origin/auth/me"
+curl -i -b "$cookie_jar" -c "$cookie_jar" -H "Origin: $auth_origin" \
+  -X POST "$auth_origin/auth/logout"
+curl -i -b "$cookie_jar" "$auth_origin/auth/me"
+rm "$cookie_jar"
+```
+
 ## Build and test
 
-Run these commands from the repository root after installing dependencies. The backend end-to-end test starts the NestJS app and requires a running MongoDB server. The example uses a separate test database on the local server.
+Run these commands from the repository root after installing dependencies. The backend end-to-end tests start the NestJS app and require MongoDB and Redis. The example uses a dedicated MongoDB database and Redis logical database 15.
 
 ```bash
 # Backend lint, build, unit tests, and end-to-end tests
 npm --prefix backend run lint
 npm --prefix backend run build
 npm --prefix backend test
-MONGODB_URI=mongodb://127.0.0.1:27017/easygenerator_test npm --prefix backend run test:e2e
+MONGODB_URI=mongodb://127.0.0.1:27017/easygenerator_test \
+  REDIS_URL=redis://127.0.0.1:6379/15 npm --prefix backend run test:e2e
 
 # Frontend lint and production build
 npm --prefix frontend run lint
@@ -74,7 +129,7 @@ npm --prefix frontend run build
 | --- | --- |
 | [`backend/`](backend/) | NestJS API, unit tests alongside the source, and end-to-end tests under `test/` |
 | [`frontend/`](frontend/) | React app and Vite configuration |
-| [`compose.yaml`](compose.yaml) | Local Docker services for both apps and MongoDB |
+| [`compose.yaml`](compose.yaml) | Local Docker services for both apps, MongoDB, and Redis |
 | [`AGENTS.md`](AGENTS.md) | Repository instructions for coding agents |
 | [`backend/docs/backend-coding-standards.md`](backend/docs/backend-coding-standards.md) | Backend conventions |
 | [`frontend/DESIGN.md`](frontend/DESIGN.md) | Frontend visual and interaction guidelines |

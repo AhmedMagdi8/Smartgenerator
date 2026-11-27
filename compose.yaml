@@ -3,10 +3,16 @@ services:
     build: ./backend
     init: true
     command: ["npm", "run", "start"]
+    env_file:
+      - path: ./backend/.env
+        required: false
     environment:
       MONGODB_URI: mongodb://mongodb:27017/easygenerator
+      REDIS_URL: redis://redis:6379
     depends_on:
       mongodb:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     ports:
       - "127.0.0.1:3000:3000"
@@ -26,6 +32,17 @@ services:
       - mongodb-data:/data/db
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand('ping').ok === 1 ? 0 : 1)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:8.0-alpine
+    command: ["redis-server", "--save", ""]
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
